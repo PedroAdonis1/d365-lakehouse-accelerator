@@ -40,7 +40,8 @@ See [README.md](README.md) and [docs/architecture.md](docs/architecture.md).
 
 ### Azure budget (hard limit: €30/month)
 - Do **not** create, modify or destroy Azure resources without explicit user approval.
-- Clusters must be **single node** with **auto-termination of 10 minutes**.
-- Prefer job clusters and smallest viable VM sizes; no always-on compute.
+- The workspace is **serverless** (no VNet, no NAT gateway, no fixed compute cost). Do not switch to a classic workspace: its NAT gateway alone costs ~€30/month.
+- Use serverless jobs and notebooks; no always-on compute (e.g. no always-running SQL warehouses).
+- A resource-group budget of €30/month with email alerts is managed in Terraform; keep it.
 - Avoid paid add-ons (Private Link, premium SKUs beyond what Unity Catalog requires) unless approved.
 - Before proposing new resources, state the estimated monthly cost.

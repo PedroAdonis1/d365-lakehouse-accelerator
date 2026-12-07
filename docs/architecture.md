@@ -25,6 +25,7 @@
 
 ## Cost guardrails (€30/month)
 
-- Single-node clusters with 10-minute auto-termination.
-- Job clusters instead of all-purpose clusters for scheduled workloads.
+- Serverless Databricks workspace: no VNet or NAT gateway, so no fixed compute cost.
+- Serverless jobs for scheduled workloads; compute stops automatically when idle.
+- Resource-group budget with alerts at 50%, 80% and 100%.
 - No always-on compute.

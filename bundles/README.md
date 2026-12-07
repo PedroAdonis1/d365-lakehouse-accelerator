@@ -10,5 +10,5 @@ Terraform (`infra/terraform/`) provisions the platform. Bundles deploy the code 
 ## Conventions
 
 - Targets: `dev` (default) and `prod`.
-- Job clusters: single node, smallest viable VM size, 10-minute auto-termination.
+- Compute: serverless jobs only (the workspace is serverless, no classic clusters).
 - The Python wheel is built from `src/d365_lakehouse` with uv.
