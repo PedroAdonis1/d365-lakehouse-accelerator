@@ -1,0 +1,46 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repository.
+
+## Project
+
+D365 Lakehouse Accelerator: Dynamics 365 data → ADLS Gen2 → Azure Databricks + Unity Catalog → Microsoft Fabric.
+See [README.md](README.md) and [docs/architecture.md](docs/architecture.md).
+
+## Stack
+
+- **Python** >= 3.11, managed with **uv** (`pyproject.toml` + `uv.lock`)
+- **PySpark / Delta Lake** on **Azure Databricks**
+- **Unity Catalog** for governance (requires a **Premium** workspace)
+- **ADLS Gen2** for storage
+- **Microsoft Fabric** for serving (OneLake shortcuts, Power BI)
+- **Terraform** (`azurerm`, `databricks` providers) in `infra/terraform/`
+- **Databricks Asset Bundles** in `bundles/`
+- **pytest** for tests, **ruff** for lint and format
+
+## Conventions
+
+- Source code lives in `src/d365_lakehouse/` (src layout); tests mirror it in `tests/`.
+- Medallion layers: `bronze` (raw, as landed), `silver` (cleaned, conformed), `gold` (business-ready).
+- Unity Catalog naming: `<catalog>.<layer>.<entity>` in `snake_case`, e.g. `d365_dev.silver.account`.
+- Keep transformations as pure functions over DataFrames so they can be unit tested locally.
+- Commit messages follow Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, ...).
+- Run `uv run ruff check`, `uv run ruff format` and `uv run pytest` before committing.
+
+## Rules
+
+### Security
+- **Never commit secrets**: no keys, tokens, connection strings, `.env`, `*.tfvars` or Terraform state.
+- Use Azure Key Vault / Databricks secret scopes and environment variables for credentials.
+- Prefer managed identities and Unity Catalog storage credentials over account keys.
+
+### Language
+- **Code, comments, docs, commit messages and PRs: English.**
+- **Explanations to the user in chat: Portuguese (pt-BR).**
+
+### Azure budget (hard limit: €30/month)
+- Do **not** create, modify or destroy Azure resources without explicit user approval.
+- Clusters must be **single node** with **auto-termination of 10 minutes**.
+- Prefer job clusters and smallest viable VM sizes; no always-on compute.
+- Avoid paid add-ons (Private Link, premium SKUs beyond what Unity Catalog requires) unless approved.
+- Before proposing new resources, state the estimated monthly cost.
