@@ -1,5 +1,8 @@
 # D365 Lakehouse Accelerator
 
+[![CI](https://github.com/PedroAdonis1/d365-lakehouse-accelerator/actions/workflows/ci.yml/badge.svg)](https://github.com/PedroAdonis1/d365-lakehouse-accelerator/actions/workflows/ci.yml)
+[![Deploy](https://github.com/PedroAdonis1/d365-lakehouse-accelerator/actions/workflows/deploy.yml/badge.svg)](https://github.com/PedroAdonis1/d365-lakehouse-accelerator/actions/workflows/deploy.yml)
+
 An **Azure Databricks medallion lakehouse for Dynamics 365 Finance & Operations data**, governed by
 **Unity Catalog** on **Delta Lake**, with everything deployed as code (**Terraform** +
 **Databricks Asset Bundles**) through **CI/CD** (GitHub Actions, OIDC, no stored secrets).
@@ -108,6 +111,13 @@ Row counts after both batches (bronze keeps every delivered row, silver keeps th
 | `salesline` | 136 | 130 | 3 hard deletes (`IsDelete`) removed from silver |
 
 All 9 data quality checks pass (unique ids in silver, no orphan keys in `fact_sales_line`).
+
+The job deployed by CI (run as the GitHub Actions service principal): five serverless tasks,
+initial and incremental batches, every run green.
+
+![Databricks job graph: generate, bronze, silver, gold, checks](docs/images/job-tasks.png)
+
+![Databricks job runs deployed by CI, all succeeded](docs/images/job-runs.png)
 
 **Next steps:** Lakeflow Declarative Pipelines (`AUTO CDC`), SCD type 2 on customers,
 incremental gold, a `prod` target.
