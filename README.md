@@ -7,6 +7,39 @@ An **Azure Databricks medallion lakehouse for Dynamics 365 Finance & Operations 
 **Unity Catalog** on **Delta Lake**, with everything deployed as code (**Terraform** +
 **Databricks Asset Bundles**) through **CI/CD** (GitHub Actions, OIDC, no stored secrets).
 
+## At a glance
+
+```mermaid
+flowchart LR
+    subgraph S1["1. Code in GitHub"]
+        CODE["Python transforms<br/>Terraform<br/>Asset Bundle"]
+    end
+    subgraph S2["2. CI/CD in GitHub Actions"]
+        CI["Test and plan<br/>(every pull request)"] --> OK{"Approve"} --> CD["Deploy<br/>(every merge to main)"]
+    end
+    subgraph S3["3. Azure Databricks + Unity Catalog"]
+        LAND["Landing<br/>D365 F and O files<br/>(Synapse Link layout)"] --> BRZ["Bronze<br/>every change,<br/>as delivered"] --> SLV["Silver<br/>current state,<br/>deletes applied"] --> GLD["Gold<br/>star schema"] --> QC["Quality<br/>checks"]
+    end
+    CODE --> CI
+    CD --> LAND
+    GLD -.-> PBI["Power BI<br/>(next step)"]
+
+    classDef done fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef next fill:#f3f4f6,stroke:#9ca3af,color:#6b7280,stroke-dasharray:4 3
+    class CODE,CI,OK,CD,LAND,BRZ,SLV,GLD,QC done
+    class PBI next
+```
+
+**Green = built and running. Grey = next step.**
+
+1. **Code.** Transformations (Python), infrastructure (Terraform) and the job (Databricks Asset
+   Bundle) all live in this repository.
+2. **CI/CD.** Every pull request is tested and planned; every merge to `main` is deployed after
+   approval, with short-lived OIDC credentials (no stored secrets).
+3. **Data.** Dynamics 365 F&O change files land in the lake; bronze keeps every change as
+   delivered, silver keeps the current state (updates, hard deletes, duplicates and late rows
+   handled), gold is a star schema, and quality checks fail the job if anything is inconsistent.
+
 ## The problem
 
 Dynamics 365 F&O exports data with **Azure Synapse Link**: every change lands as a new row in
@@ -57,13 +90,7 @@ the pipeline.
 | CI identity gets `ALL PRIVILEGES` + `MANAGE` on Unity Catalog objects | The pipeline can deploy and change grants without owning objects; [`ALL PRIVILEGES` does not include `MANAGE`](https://learn.microsoft.com/azure/databricks/data-governance/unity-catalog/access-control/permissions-concepts) | Group ownership (needs an **account-level** group: [workspace-local groups can't be used in Unity Catalog](https://learn.microsoft.com/azure/databricks/admin/users-groups/workspace-local-groups)) |
 | GitHub Actions with OIDC (workload identity federation), RBAC on one resource group | No long-lived secrets; least privilege | Client secret in GitHub |
 
-## Deployment
-
-```mermaid
-flowchart LR
-    PR["Pull request"] --> CI["CI: ruff, pytest,<br/>terraform plan, bundle validate"]
-    M["Merge to main"] --> A["Approval<br/>(environment dev)"] --> D["terraform apply<br/>bundle deploy<br/>run batch 1 and 2"]
-```
+## Where things live
 
 | Piece | Where |
 |---|---|
