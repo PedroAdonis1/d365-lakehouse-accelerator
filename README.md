@@ -93,9 +93,23 @@ Built for a **€30/month** budget (resource-group budget with alerts at 50%, 80
 The serverless workspace has no fixed cost; storage is under €1/month; compute is billed only while
 the job runs (no schedule).
 
-## Status and next steps
+## Status
 
-🚧 In progress. Next steps: Lakeflow Declarative Pipelines (`AUTO CDC`), SCD type 2 on customers,
+✅ **Deployed end to end through CI/CD** (GitHub Actions → `terraform apply` → `bundle deploy` →
+initial and incremental batch → data quality checks).
+
+Row counts after both batches (bronze keeps every delivered row, silver keeps the current state):
+
+| Table | Bronze | Silver | What it proves |
+|---|---:|---:|---|
+| `custtable` | 25 | 20 | updates applied, duplicate re-sync row ignored |
+| `inventtable` | 16 | 16 | no changes in the incremental batch |
+| `salestable` | 59 | 55 | late, older version ignored (version guard) |
+| `salesline` | 136 | 130 | 3 hard deletes (`IsDelete`) removed from silver |
+
+All 9 data quality checks pass (unique ids in silver, no orphan keys in `fact_sales_line`).
+
+**Next steps:** Lakeflow Declarative Pipelines (`AUTO CDC`), SCD type 2 on customers,
 incremental gold, a `prod` target.
 
 ## License
