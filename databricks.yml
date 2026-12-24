@@ -1,0 +1,27 @@
+# Databricks Asset Bundle: the medallion job and the wheel it runs.
+# Docs: https://learn.microsoft.com/azure/databricks/dev-tools/bundles/
+bundle:
+  name: d365-lakehouse-accelerator
+
+include:
+  - resources/*.yml
+
+artifacts:
+  default:
+    type: whl
+    build: uv build --wheel
+    path: .
+
+variables:
+  catalog:
+    description: Unity Catalog catalog of the target environment (created by Terraform).
+    default: d365_dev
+
+targets:
+  dev:
+    # Development mode: resources are prefixed with the deployer's name and schedules are paused.
+    # The workspace host comes from DATABRICKS_HOST (CI) or your CLI profile (local).
+    mode: development
+    default: true
+    variables:
+      catalog: d365_dev

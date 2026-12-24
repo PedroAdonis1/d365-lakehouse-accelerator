@@ -53,6 +53,7 @@ override.tf.json
 .terraformrc
 terraform.rc
 *.tfplan
+tfplan
 
 # --- IDE / OS ---
 .vscode/*

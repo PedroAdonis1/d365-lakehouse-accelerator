@@ -8,6 +8,7 @@ uv run pytest
 
 ## Conventions
 
-- Mirror the package layout: `src/d365_lakehouse/silver/account.py` → `tests/silver/test_account.py`.
+- One test module per source module: `src/d365_lakehouse/silver.py` → `tests/test_silver.py`.
+- PySpark tests need Java 17+ (`java -version`); they use a local SparkSession (see `conftest.py`).
 - Test transformations as pure functions over small, in-memory DataFrames.
 - Tests must not depend on Azure resources or credentials.
