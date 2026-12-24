@@ -10,17 +10,17 @@ locals {
   )
 }
 
-resource "azurerm_resource_group" "this" {
-  name     = "rg-${local.name}"
-  location = var.location
-  tags     = local.tags
+# The resource group is created by infra/bootstrap so the CI identity can be
+# granted RBAC on this resource group only (least privilege), not the subscription.
+data "azurerm_resource_group" "this" {
+  name = var.resource_group_name
 }
 
 # --- Cost guardrail -----------------------------------------------------------
 
 resource "azurerm_consumption_budget_resource_group" "this" {
   name              = "budget-${local.name}"
-  resource_group_id = azurerm_resource_group.this.id
+  resource_group_id = data.azurerm_resource_group.this.id
   amount            = var.monthly_budget_eur
   time_grain        = "Monthly"
 
@@ -57,8 +57,8 @@ resource "azurerm_consumption_budget_resource_group" "this" {
 
 resource "azurerm_storage_account" "lake" {
   name                            = "st${var.prefix}${var.environment}"
-  resource_group_name             = azurerm_resource_group.this.name
-  location                        = azurerm_resource_group.this.location
+  resource_group_name             = data.azurerm_resource_group.this.name
+  location                        = data.azurerm_resource_group.this.location
   account_kind                    = "StorageV2"
   account_tier                    = "Standard"
   account_replication_type        = "LRS"
@@ -87,8 +87,8 @@ resource "azurerm_storage_container" "lakehouse" {
 
 resource "azurerm_databricks_access_connector" "this" {
   name                = "ac-${local.name}"
-  resource_group_name = azurerm_resource_group.this.name
-  location            = azurerm_resource_group.this.location
+  resource_group_name = data.azurerm_resource_group.this.name
+  location            = data.azurerm_resource_group.this.location
   tags                = local.tags
 
   identity {
@@ -110,8 +110,8 @@ resource "azurerm_role_assignment" "connector_blob_contributor" {
 resource "azapi_resource" "workspace" {
   type      = "Microsoft.Databricks/workspaces@2026-01-01"
   name      = "dbw-${local.name}"
-  parent_id = azurerm_resource_group.this.id
-  location  = azurerm_resource_group.this.location
+  parent_id = data.azurerm_resource_group.this.id
+  location  = data.azurerm_resource_group.this.location
   tags      = local.tags
 
   body = {

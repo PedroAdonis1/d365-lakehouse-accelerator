@@ -3,10 +3,9 @@ variable "subscription_id" {
   type        = string
 }
 
-variable "location" {
-  description = "Azure region. Must support Azure Databricks serverless workspaces."
+variable "resource_group_name" {
+  description = "Existing resource group created by infra/bootstrap (its region must support serverless workspaces)."
   type        = string
-  default     = "westeurope"
 }
 
 variable "prefix" {
@@ -46,4 +45,15 @@ variable "tags" {
   description = "Extra tags applied to all Azure resources."
   type        = map(string)
   default     = {}
+}
+
+variable "ci_principal_application_id" {
+  description = "Application (client) ID of the GitHub Actions service principal created by infra/bootstrap."
+  type        = string
+}
+
+variable "data_admins" {
+  description = "Databricks user names (as shown in the workspace, usually the Entra e-mail/UPN) granted ALL PRIVILEGES + MANAGE on the catalog."
+  type        = list(string)
+  default     = []
 }

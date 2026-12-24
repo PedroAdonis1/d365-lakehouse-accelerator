@@ -2,18 +2,17 @@
 
 Provisions the Azure and Databricks foundation of the accelerator.
 
-> **Status:** code only. Nothing has been applied; no Azure resources exist yet.
-
 ## Resources
 
 | Resource | Purpose |
 |---|---|
-| Resource group | Container for everything below |
+| Resource group (read as `data`) | Created by `infra/bootstrap` so CI RBAC can be scoped to it |
 | Consumption budget | €30/month with alerts at 50%, 80% (actual) and 100% (forecast) |
 | ADLS Gen2 storage account (LRS, HNS) | `landing` container for D365 exports, `lakehouse` container for Unity Catalog |
 | Databricks access connector | Managed identity with `Storage Blob Data Contributor` on the lake |
 | Azure Databricks workspace (**Serverless**, Premium) | Serverless-only compute, no VNet or NAT gateway |
-| Unity Catalog objects | Storage credential, external locations, catalog `d365_<env>`, schemas `bronze`/`silver`/`gold` |
+| Databricks identity | CI service principal, added to the workspace `admins` group |
+| Unity Catalog objects | Storage credential, external locations, catalog `d365_<env>`, schemas `landing`/`bronze`/`silver`/`gold`/`ops`, volumes `landing.synapse_link` (external) and `ops.checkpoints` (managed); the CI identity has `ALL PRIVILEGES` + `MANAGE` |
 
 ## Why a serverless workspace
 
@@ -32,18 +31,32 @@ A classic workspace with secure cluster connectivity creates a NAT gateway that 
 
 ## Usage
 
-Prerequisites: Terraform >= 1.9, Azure CLI logged in (`az login`) with Owner or User Access Administrator on the subscription (required for the role assignment).
+Prerequisites: Terraform >= 1.9, Azure CLI logged in (`az login`) as Owner of the subscription.
 
-```bash
-cd infra/terraform
-cp terraform.tfvars.example terraform.tfvars   # fill in real values; never commit it
-terraform init
-terraform plan
-terraform apply      # only after reviewing the plan and cost
-terraform destroy    # tear everything down when not needed
+**1. Bootstrap (once).** Creates the state storage, the environment resource group and the
+GitHub Actions identity (OIDC, no secret). See [`../bootstrap/bootstrap.ps1`](../bootstrap/bootstrap.ps1).
+
+```powershell
+./infra/bootstrap/bootstrap.ps1 -StateStorageAccount <globally-unique-name>
 ```
+
+**2. First apply (local, two stages).** The `databricks` provider needs the workspace to exist
+before it can plan Databricks resources, so the first apply targets the workspace only.
+
+```powershell
+cd infra/terraform
+cp terraform.tfvars.example terraform.tfvars   # fill in from the bootstrap output; never commit it
+terraform init -backend-config="storage_account_name=<state-account>"
+terraform apply -target="azapi_resource.workspace"
+# Open the workspace once from the Azure portal (Launch Workspace) to become workspace admin.
+terraform plan -out tfplan
+terraform apply tfplan
+```
+
+**3. After that, changes go through CI/CD** (GitHub Actions, see `.github/workflows/`).
 
 ## Rules
 
 - Never commit `*.tfvars`, `*.tfstate` or `.terraform/` (enforced by `.gitignore`).
-- State is local for now. Move to a remote backend before sharing the environment.
+- State lives in Azure Storage (Entra ID auth, shared keys disabled, blob-lease locking).
+- The CI identity holds `ALL PRIVILEGES` + `MANAGE` on Unity Catalog objects; after the first apply, changes go through CI.

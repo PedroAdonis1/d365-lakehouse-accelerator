@@ -1,14 +1,23 @@
 [project]
 name = "d365-lakehouse"
 version = "0.1.0"
-description = "Accelerator for Dynamics 365 data on ADLS Gen2, Azure Databricks, Unity Catalog and Microsoft Fabric."
+description = "Azure Databricks medallion lakehouse for Dynamics 365 F&O data (Unity Catalog, Delta Lake)."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
+# Runtime dependencies (pyspark, delta) are provided by Databricks serverless compute.
 dependencies = []
+
+[project.scripts]
+generate = "d365_lakehouse.jobs:generate"
+bronze = "d365_lakehouse.jobs:bronze"
+silver = "d365_lakehouse.jobs:silver"
+gold = "d365_lakehouse.jobs:gold"
+checks = "d365_lakehouse.jobs:checks"
 
 [dependency-groups]
 dev = [
+    "pyspark>=4.0,<5",
     "pytest>=8",
     "ruff>=0.8",
 ]

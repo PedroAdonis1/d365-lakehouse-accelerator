@@ -1,0 +1,75 @@
+# main: test, apply Terraform, deploy the bundle and run the pipeline end to end.
+# The `dev` environment requires a manual approval before the deploy job starts.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write # OIDC token for Azure (no stored secrets)
+  contents: read
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Lint and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run pytest
+
+  deploy:
+    name: Deploy to dev
+    needs: test
+    runs-on: ubuntu-latest
+    environment: dev # OIDC subject = environment:dev (federated credential)
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_resource_group_name: ${{ vars.RESOURCE_GROUP_NAME }}
+      TF_VAR_ci_principal_application_id: ${{ vars.AZURE_CLIENT_ID }}
+      TF_VAR_budget_alert_emails: ${{ vars.BUDGET_ALERT_EMAILS }}
+      TF_VAR_budget_start_date: ${{ vars.BUDGET_START_DATE }}
+      TF_VAR_data_admins: ${{ vars.DATA_ADMINS }}
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_AUTH_TYPE: azure-cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: Terraform apply
+        working-directory: infra/terraform
+        run: |
+          terraform init -input=false -backend-config="storage_account_name=${{ vars.TF_STATE_ACCOUNT }}"
+          terraform apply -input=false -auto-approve -lock-timeout=5m
+
+      - uses: astral-sh/setup-uv@v6
+      - uses: databricks/setup-cli@main
+      - name: Deploy bundle
+        run: databricks bundle deploy -t dev
+      - name: Run pipeline (initial load, then incremental batch)
+        run: |
+          databricks bundle run d365_medallion -t dev --params batch=1
+          databricks bundle run d365_medallion -t dev --params batch=2

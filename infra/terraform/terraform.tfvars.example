@@ -1,8 +1,7 @@
-# Copy to terraform.tfvars (git-ignored) and fill in real values.
-subscription_id     = "00000000-0000-0000-0000-000000000000"
-location            = "westeurope"
-prefix              = "d365lh"
-environment         = "dev"
-monthly_budget_eur  = 30
-budget_alert_emails = ["you@example.com"]
-budget_start_date   = "2027-01-01T00:00:00Z"
+# Copy to terraform.tfvars (git-ignored) and fill in. Values come from infra/bootstrap output.
+subscription_id             = "00000000-0000-0000-0000-000000000000"
+resource_group_name         = "rg-d365lh-dev"
+ci_principal_application_id = "00000000-0000-0000-0000-000000000000"
+budget_alert_emails         = ["you@example.com"]
+budget_start_date           = "2026-12-01T00:00:00Z"
+data_admins                 = ["you@example.com"]

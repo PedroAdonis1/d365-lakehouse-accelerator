@@ -1,5 +1,5 @@
 output "resource_group_name" {
-  value = azurerm_resource_group.this.name
+  value = data.azurerm_resource_group.this.name
 }
 
 output "storage_account_name" {
@@ -12,4 +12,8 @@ output "databricks_workspace_url" {
 
 output "catalog_name" {
   value = databricks_catalog.d365.name
+}
+
+output "landing_volume_path" {
+  value = "/Volumes/${databricks_catalog.d365.name}/landing/${databricks_volume.synapse_link.name}"
 }

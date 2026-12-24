@@ -1,31 +1,46 @@
-# Architecture
+# Architecture notes
 
-## Data flow
+See the [README](../README.md) for the overview, diagrams and design decisions. This page keeps
+the details that matter when changing the code.
 
-```
-┌───────────────┐   Synapse Link    ┌──────────────┐        ┌──────────────────────────────┐   shortcuts   ┌──────────────────┐
-│ Dynamics 365  │ ────────────────▶ │  ADLS Gen2   │ ─────▶ │ Azure Databricks             │ ────────────▶ │ Microsoft Fabric │
-│ (Dataverse)   │   (Delta / CSV)   │  (landing)   │        │ bronze → silver → gold       │               │ OneLake/Power BI │
-└───────────────┘                   └──────────────┘        │ governed by Unity Catalog    │               └──────────────────┘
-                                                            └──────────────────────────────┘
-```
+## Source contract (Azure Synapse Link, F&O tables)
 
-## Medallion layers
-
-| Layer | Purpose | Example |
+| Column | Meaning | Used for |
 |---|---|---|
-| Bronze | Raw Dataverse tables as landed, with ingestion metadata | `d365_dev.bronze.account` |
-| Silver | Cleaned, typed, deduplicated, option sets resolved | `d365_dev.silver.account` |
-| Gold | Business-ready models (facts and dimensions) | `d365_dev.gold.dim_customer` |
+| `Id` | Unique row id (GUID) | Merge key |
+| `versionnumber` | Increases on every change | Picking the latest version, ignoring old rows |
+| `SinkModifiedOn` | When the row was written to the lake | Tie-breaker |
+| `IsDelete` | Row deleted in the ERP | Deleting from silver |
+| `recid`, `dataareaid` | F&O record id and legal entity | Natural keys in gold |
 
-## Governance
+Table contracts (columns and types) live in [`src/d365_lakehouse/tables.py`](../src/d365_lakehouse/tables.py).
 
-- Unity Catalog manages catalogs, schemas, tables, permissions and lineage.
-- Storage access goes through an Azure Databricks access connector (managed identity), with no account keys.
+## Landing layout
 
-## Cost guardrails (€30/month)
+```
+/Volumes/d365_<env>/landing/synapse_link/<yyyy-MM-ddTHH.mm.ssZ>/<table>/<table>_00001.csv
+```
 
-- Serverless Databricks workspace: no VNet or NAT gateway, so no fixed compute cost.
-- Serverless jobs for scheduled workloads; compute stops automatically when idle.
-- Resource-group budget with alerts at 50%, 80% and 100%.
-- No always-on compute.
+Bronze reads `[0-9]*/<table>/`, so the generator's in-progress `_tmp_` folders are never picked up.
+
+## Silver merge rules
+
+| Incoming (latest per `Id` in the micro-batch) | Silver has the `Id` | Action |
+|---|---|---|
+| newer version, not deleted | yes | update |
+| newer version, deleted | yes | delete |
+| not deleted | no | insert |
+| deleted | no | ignore |
+| same or older version | yes | ignore |
+
+## Gold
+
+- Grain of `fact_sales_line`: one sales order line (`sales_id`, `line_num`, legal entity).
+- Surrogate keys: `xxhash64(<legal entity>, <natural key>)`; the same account in two legal
+  entities gets two keys.
+- Enums (`ItemType`, `SalesStatus`) are translated to labels; unknown values become `Unknown`.
+
+## Checkpoints
+
+Streaming checkpoints live in the managed volume `ops.checkpoints` (`bronze/<table>`,
+`silver/<table>`). Deleting a checkpoint makes the next run re-read everything from the start.

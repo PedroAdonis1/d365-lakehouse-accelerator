@@ -1,55 +1,102 @@
 # D365 Lakehouse Accelerator
 
-An opinionated, low-cost accelerator for landing **Dynamics 365** data in a governed **lakehouse** on Azure and serving it through **Microsoft Fabric**.
+An **Azure Databricks medallion lakehouse for Dynamics 365 Finance & Operations data**, governed by
+**Unity Catalog** on **Delta Lake**, with everything deployed as code (**Terraform** +
+**Databricks Asset Bundles**) through **CI/CD** (GitHub Actions, OIDC, no stored secrets).
 
+## The problem
+
+Dynamics 365 F&O exports data with **Azure Synapse Link**: every change lands as a new row in
+timestamped folders, hard deletes arrive as rows flagged `IsDelete = True`, the same row can be
+delivered twice, and an older version can arrive after a newer one. Reports built directly on those
+files double count, keep deleted records and mix legal entities. This project turns that change
+feed into a **trusted current state** and a **star schema ready for Power BI**.
+
+> **Data:** there is no access to a real D365 environment, so a generator produces **synthetic
+> data in the Synapse Link incremental-folder layout** (F&O column names, `versionnumber`,
+> `IsDelete`, two legal entities). Simplification: CSV files carry a header instead of a
+> `model.json`. No customer data is used.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    G["Synapse Link layout<br/>(synthetic generator task)"] -->|CSV, timestamped folders| L["landing.synapse_link<br/>external volume (ADLS Gen2)"]
+    L -->|Auto Loader<br/>AvailableNow| B["bronze.{table}<br/>append-only Delta"]
+    B -->|dedup by Id + versionnumber<br/>MERGE upsert/delete| S["silver.{table}<br/>current state"]
+    S -->|full rebuild| GD["gold<br/>star schema"]
+    GD --> Q["data quality checks"]
+    GD -.-> PBI["Power BI"]
 ```
-Dynamics 365 ──(Synapse Link / export)──▶ ADLS Gen2 ──▶ Azure Databricks + Unity Catalog ──▶ Microsoft Fabric
-                                          (landing)     (bronze → silver → gold)            (OneLake shortcuts / Power BI)
+
+| Layer | Tables | What happens |
+|---|---|---|
+| Landing | volume `landing.synapse_link` | Raw CSV files exactly as the source delivers them |
+| Bronze | `custtable`, `inventtable`, `salestable`, `salesline` | Auto Loader, typed with a table contract, `_rescued_data`, ingestion metadata; append-only |
+| Silver | same tables | One row per live record: latest version per `Id`, deletes applied, duplicates and late rows ignored |
+| Gold | `dim_customer`, `dim_item`, `dim_legal_entity`, `dim_date`, `fact_sales_line` | Star schema, sales-line grain, hash surrogate keys |
+| Checks | — | Unique ids in silver, no orphan foreign keys in the fact; the job fails otherwise |
+
+All objects live in the Unity Catalog catalog `d365_<env>` (schemas `landing`, `bronze`, `silver`,
+`gold`, `ops`). The CI identity holds `ALL PRIVILEGES` and `MANAGE` on them, so changes go through
+the pipeline.
+
+## Design decisions
+
+| Decision | Why | Alternative considered |
+|---|---|---|
+| Latest version per `Id` by `versionnumber`, then apply `IsDelete` | [Microsoft guidance](https://learn.microsoft.com/power-apps/maker/data-platform/export-data-lake-faq) for append-only Synapse Link data; makes duplicates and out-of-order rows harmless | Ordering by `SinkModifiedOn` only (breaks on re-syncs) |
+| Silver `MERGE` guarded by `version_number` | Idempotent: re-running a batch or receiving an old row never moves a record backwards | Overwrite silver on every run |
+| Auto Loader with `Trigger.AvailableNow` on serverless | [Recommended](https://learn.microsoft.com/azure/databricks/compute/serverless/streaming) incremental pattern on serverless; pay only while it runs | Continuous streaming / Lakeflow Declarative Pipelines (`AUTO CDC` would replace the hand-written MERGE; next step) |
+| Gold rebuilt fully, hash surrogate keys (`xxhash64`) | Small gold; deterministic keys let dims and fact be rebuilt independently | Identity columns + incremental gold |
+| Serverless workspace | No VNet/NAT gateway, no fixed compute cost ([GA](https://learn.microsoft.com/azure/databricks/admin/workspace/serverless-workspaces)) | Classic workspace (NAT gateway ≈ the whole €30 budget) |
+| External volume in a sub-folder of the external location | [Databricks recommendation](https://learn.microsoft.com/azure/databricks/data-governance/unity-catalog/paths) | Volume at the external location root |
+| CI identity gets `ALL PRIVILEGES` + `MANAGE` on Unity Catalog objects | The pipeline can deploy and change grants without owning objects; [`ALL PRIVILEGES` does not include `MANAGE`](https://learn.microsoft.com/azure/databricks/data-governance/unity-catalog/access-control/permissions-concepts) | Group ownership (needs an **account-level** group: [workspace-local groups can't be used in Unity Catalog](https://learn.microsoft.com/azure/databricks/admin/users-groups/workspace-local-groups)) |
+| GitHub Actions with OIDC (workload identity federation), RBAC on one resource group | No long-lived secrets; least privilege | Client secret in GitHub |
+
+## Deployment
+
+```mermaid
+flowchart LR
+    PR["Pull request"] --> CI["CI: ruff, pytest,<br/>terraform plan, bundle validate"]
+    M["Merge to main"] --> A["Approval<br/>(environment dev)"] --> D["terraform apply<br/>bundle deploy<br/>run batch 1 and 2"]
 ```
 
-## Goals
-
-- **Ingest** Dynamics 365 (Dataverse) tables exported to ADLS Gen2.
-- **Transform** them with a medallion architecture (bronze, silver, gold) on Azure Databricks.
-- **Govern** every table, permission and lineage with Unity Catalog.
-- **Serve** curated gold data to Microsoft Fabric and Power BI without copying it.
-- **Stay cheap**: designed to run on a ~€30/month Azure budget.
-
-## Tech stack
-
-| Layer | Technology |
+| Piece | Where |
 |---|---|
-| Source | Dynamics 365 / Dataverse (Azure Synapse Link for Dataverse) |
-| Storage | Azure Data Lake Storage Gen2 |
-| Processing | Azure Databricks (PySpark, Delta Lake) |
-| Governance | Unity Catalog |
-| Serving | Microsoft Fabric (OneLake shortcuts), Power BI |
-| Infrastructure as Code | Terraform (`azurerm` + `databricks` providers) |
-| Deployment | Databricks Asset Bundles |
-| Python tooling | uv, pytest, ruff |
+| One-time bootstrap (state storage, resource group, CI identity) | [`infra/bootstrap/`](infra/bootstrap/) |
+| Azure + Databricks + Unity Catalog infrastructure | [`infra/terraform/`](infra/terraform/) |
+| Job definition (serverless, 5 tasks) | [`databricks.yml`](databricks.yml), [`resources/`](resources/) |
+| Transformation code (Python wheel) | [`src/d365_lakehouse/`](src/d365_lakehouse/) |
+| Unit tests (local PySpark) | [`tests/`](tests/) |
+| Pipelines | [`.github/workflows/`](.github/workflows/) |
 
-## Repository structure
-
-```
-.
-├── infra/terraform/   # Azure + Databricks infrastructure (Terraform)
-├── bundles/           # Databricks Asset Bundles (jobs, pipelines)
-├── src/d365_lakehouse # Python package with transformation logic
-├── tests/             # Unit tests (pytest)
-└── docs/              # Architecture and design notes
-```
-
-## Status
-
-🚧 **Early stage.** Only the repository scaffold exists. No Azure resources have been provisioned yet.
-
-## Getting started
+## Run it
 
 ```bash
-# Requires uv: https://docs.astral.sh/uv/
-uv sync
-uv run pytest
+uv sync                 # Python 3.11+, Java 17+ for PySpark tests
+uv run pytest           # unit tests, no Azure needed
+uv run ruff check .
 ```
+
+Deploying to Azure: follow [`infra/terraform/README.md`](infra/terraform/README.md) once, then:
+
+```bash
+databricks bundle deploy -t dev
+databricks bundle run d365_medallion -t dev --params batch=1   # initial load
+databricks bundle run d365_medallion -t dev --params batch=2   # incremental: updates, deletes, duplicates
+```
+
+## Cost
+
+Built for a **€30/month** budget (resource-group budget with alerts at 50%, 80% and 100%).
+The serverless workspace has no fixed cost; storage is under €1/month; compute is billed only while
+the job runs (no schedule).
+
+## Status and next steps
+
+🚧 In progress. Next steps: Lakeflow Declarative Pipelines (`AUTO CDC`), SCD type 2 on customers,
+incremental gold, a `prod` target.
 
 ## License
 
